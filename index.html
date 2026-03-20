@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SYNERA">
+<meta name="theme-color" content="#0a0a0b">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>SYNERA v6 — Analyse Comportementale</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Instrument+Serif:ital@0;1&family=Syne:wght@400;500;600;700;800&display=swap');
+:root{--bg:#0a0a0b;--s:#111114;--s2:#18181d;--b:#222228;--a:#c8f060;--a2:#60c8f0;--a3:#f06080;--a4:#f0b060;--a5:#b060f0;--a6:#60f0b0;--t:#e8e8ec;--td:#6a6a78;--tm:#9a9aaa}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--t);font-family:'Syne',sans-serif;height:100vh;overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;padding:11px 22px;border-bottom:1px solid var(--b);background:rgba(10,10,11,.97);z-index:100;position:relative}
+.logo{font-size:18px;font-weight:800}.logo span{color:var(--a)}
+.logo-sub{font-family:'DM Mono',monospace;font-size:8px;color:var(--td);letter-spacing:2px;margin-top:1px}
+.hr{display:flex;align-items:center;gap:8px}
+.api-in{background:var(--s2);border:1px solid var(--b);color:var(--t);font-family:'DM Mono',monospace;font-size:10px;padding:6px 10px;border-radius:7px;width:190px;outline:none;transition:border-color .2s}
+.api-in:focus{border-color:var(--a2)}.api-in::placeholder{color:var(--td)}
+.badge{font-family:'DM Mono',monospace;font-size:9px;padding:3px 8px;border-radius:5px;border:1px solid var(--b);color:var(--td);background:var(--s2)}
+.badge.ok{border-color:rgba(200,240,96,.4);color:var(--a)}
+.pill{display:flex;align-items:center;gap:7px;font-family:'DM Mono',monospace;font-size:10px;color:var(--td);letter-spacing:1px;background:var(--s2);padding:5px 12px;border-radius:100px;border:1px solid var(--b)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--td);transition:all .3s}
+.dot.on{background:var(--a);box-shadow:0 0 8px var(--a);animation:p 2s infinite}
+.dot.cal{background:var(--a2);box-shadow:0 0 8px var(--a2);animation:p .6s infinite}
+.dot.ld{background:var(--a4);box-shadow:0 0 8px var(--a4);animation:p .8s infinite}
+@keyframes p{0%,100%{opacity:1}50%{opacity:.3}}
+main{display:grid;grid-template-columns:1fr 420px;height:calc(100vh - 50px)}
+.cz{display:flex;flex-direction:column;padding:12px;gap:9px;border-right:1px solid var(--b)}
+.ct{display:flex;align-items:center;justify-content:space-between}
+.cl{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--td)}
+/* PHASE STEPS */
+.phase-bar{display:flex;gap:5px}
+.ph{font-family:'DM Mono',monospace;font-size:8px;letter-spacing:1px;color:var(--td);padding:3px 9px;border-radius:20px;border:1px solid var(--b);transition:all .3s}
+.ph.done{border-color:rgba(200,240,96,.3);color:var(--a)}.ph.active{border-color:var(--a2);color:var(--a2);background:rgba(96,200,240,.05)}
+/* VIDEO */
+.vw{position:relative;flex:1;background:var(--s);border-radius:11px;overflow:hidden;border:1px solid var(--b);transition:border-color .4s}
+.vw.live{border-color:rgba(200,240,96,.2)}.vw.calib{border-color:rgba(96,200,240,.4)}
+video{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1)}
+#oc{position:absolute;top:0;left:0;width:100%;height:100%;transform:scaleX(-1)}
+.bk{position:absolute;width:16px;height:16px;border-style:solid;opacity:0;transition:opacity .5s}
+.bk.tl{top:7px;left:7px;border-width:2px 0 0 2px}.bk.tr{top:7px;right:7px;border-width:2px 2px 0 0}
+.bk.bl{bottom:7px;left:7px;border-width:0 0 2px 2px}.bk.br{bottom:7px;right:7px;border-width:0 2px 2px 0}
+.vw.live .bk{opacity:1;border-color:var(--a)}.vw.calib .bk{opacity:1;border-color:var(--a2)}
+.sl{position:absolute;left:0;right:0;height:1px;opacity:0}
+.vw.live .sl{background:linear-gradient(90deg,transparent,var(--a),transparent);animation:sc 3s linear infinite}
+.vw.calib .sl{background:linear-gradient(90deg,transparent,var(--a2),transparent);animation:sc 1.4s linear infinite}
+@keyframes sc{0%{top:0;opacity:.6}100%{top:100%;opacity:0}}
+/* DETECTION BADGES */
+.detect-badges{position:absolute;bottom:10px;left:10px;display:flex;gap:5px;z-index:10}
+.dbadge{font-family:'DM Mono',monospace;font-size:8px;letter-spacing:1px;padding:3px 8px;border-radius:20px;border:1px solid;transition:all .3s;backdrop-filter:blur(4px)}
+.dbadge.face{border-color:rgba(200,240,96,.4);color:var(--a);background:rgba(200,240,96,.08)}
+.dbadge.body{border-color:rgba(96,240,176,.4);color:var(--a6);background:rgba(96,240,176,.08)}
+.dbadge.voice{border-color:rgba(176,96,240,.4);color:var(--a5);background:rgba(176,96,240,.08)}
+.dbadge.off{border-color:rgba(106,106,120,.3);color:var(--td);background:transparent}
+/* CALIB OVERLAY */
+.bov{position:absolute;inset:0;background:rgba(10,10,11,.75);display:none;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:22px;gap:10px;backdrop-filter:blur(2px)}
+.bov.vis{display:flex}
+.bcnt{font-family:'DM Mono',monospace;font-size:28px;font-weight:500;color:var(--a2)}
+.bpw{width:50%;height:3px;background:rgba(96,200,240,.15);border-radius:3px;overflow:hidden}
+.bpf{height:100%;width:0%;background:var(--a2);border-radius:3px;box-shadow:0 0 8px var(--a2);transition:width .3s linear}
+.blbl{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--a2)}
+.binst{font-family:'Instrument Serif',serif;font-style:italic;font-size:12px;color:var(--tm);text-align:center;max-width:240px;line-height:1.7}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(10,10,11,.88)}
+.oi{font-size:36px;opacity:.2}.ot{font-family:'DM Mono',monospace;font-size:10px;color:var(--td);letter-spacing:1.5px;text-align:center;line-height:2}
+/* BOTTOM ROW */
+.bottom-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mini-box{background:var(--s2);border:1px solid var(--b);border-radius:8px;padding:9px 11px;transition:border-color .3s}
+.mini-box.va{border-color:rgba(176,96,240,.25)}
+.mb-label{font-family:'DM Mono',monospace;font-size:7.5px;letter-spacing:1.5px;color:var(--td);margin-bottom:5px;display:flex;align-items:center;gap:5px}
+.mb-live{width:4px;height:4px;border-radius:50%;background:var(--a5);display:none}
+.mini-box.va .mb-live{display:block;animation:p .8s infinite}
+.waveform{height:26px;display:flex;align-items:center;gap:1.5px;margin-bottom:4px}
+.wbar{width:2.5px;background:var(--a5);border-radius:2px;height:3px;transition:height .1s ease}
+.mb-val{font-family:'DM Mono',monospace;font-size:11px;font-weight:500;color:var(--t)}
+.mb-d{font-family:'DM Mono',monospace;font-size:8px;color:var(--td)}
+.mb-d.up{color:var(--a3)}.mb-d.dn{color:var(--a)}
+.transcript-box{background:var(--s2);border:1px solid rgba(176,96,240,.2);border-radius:8px;padding:9px 11px}
+.tb-label{font-family:'DM Mono',monospace;font-size:7.5px;letter-spacing:1.5px;color:var(--td);margin-bottom:5px;display:flex;align-items:center;gap:5px}
+.tb-live{width:4px;height:4px;border-radius:50%;background:var(--a5);display:none;animation:p .8s infinite}
+.tb-text{font-family:'Instrument Serif',serif;font-size:11.5px;color:var(--tm);line-height:1.5;min-height:22px;font-style:italic}
+.tb-text.empty{color:var(--td);font-size:10.5px}
+/* CONTROLS */
+.ctrl{display:flex;gap:7px}
+.bm{flex:1;padding:10px 14px;background:var(--a);color:#000;border:none;border-radius:8px;font-family:'Syne',sans-serif;font-size:12px;font-weight:700;cursor:pointer;transition:all .2s}
+.bm:hover{background:#d4ff5a;transform:translateY(-1px)}.bm.stop{background:var(--a3);color:#fff}
+.bs{padding:10px 12px;background:var(--s2);color:var(--tm);border:1px solid var(--b);border-radius:8px;font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;cursor:pointer;transition:all .2s;white-space:nowrap}
+.bs:hover{border-color:var(--a2);color:var(--a2)}.bs:disabled{opacity:.4;cursor:not-allowed}
+/* PANEL */
+.pn{display:flex;flex-direction:column;overflow:hidden;background:var(--s)}
+.ps{flex:1;overflow-y:auto}.ps::-webkit-scrollbar{width:3px}.ps::-webkit-scrollbar-thumb{background:var(--b);border-radius:2px}
+.sec{padding:12px 17px;border-bottom:1px solid var(--b)}
+.sl2{font-family:'DM Mono',monospace;font-size:7.5px;letter-spacing:2.5px;color:var(--td);margin-bottom:10px;text-transform:uppercase;display:flex;align-items:center;gap:7px}
+.sl2::after{content:'';flex:1;height:1px;background:var(--b)}
+/* BASELINE GRID */
+.bvg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.bv{background:var(--bg);border:1px solid rgba(96,200,240,.15);border-radius:6px;padding:8px}
+.bvk{font-family:'DM Mono',monospace;font-size:7px;color:var(--td);letter-spacing:1px;margin-bottom:2px}
+.bvv{font-family:'DM Mono',monospace;font-size:12px;font-weight:500;color:var(--a2)}
+.bst{font-family:'DM Mono',monospace;font-size:9px;color:var(--td);text-align:center;padding:8px 0;letter-spacing:1px}
+/* SIGNAL CARDS */
+.sc{background:var(--bg);border:1px solid var(--b);border-radius:8px;padding:10px;margin-bottom:6px;position:relative;overflow:hidden;transition:border-color .4s}
+.sc.warm{border-color:rgba(200,240,96,.25)}.sc.hot{border-color:rgba(240,96,128,.3)}.sc.info{border-color:rgba(96,200,240,.2)}.sc.voice{border-color:rgba(176,96,240,.25)}.sc.body{border-color:rgba(96,240,176,.25)}
+.sg{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s;border-radius:8px}
+.sc.warm .sg{background:radial-gradient(ellipse at 0 0,rgba(200,240,96,.06),transparent 60%);opacity:1}
+.sc.hot .sg{background:radial-gradient(ellipse at 0 0,rgba(240,96,128,.06),transparent 60%);opacity:1}
+.sc.voice .sg{background:radial-gradient(ellipse at 0 0,rgba(176,96,240,.06),transparent 60%);opacity:1}
+.sc.body .sg{background:radial-gradient(ellipse at 0 0,rgba(96,240,176,.06),transparent 60%);opacity:1}
+.sh{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.sn{font-size:10.5px;font-weight:600;display:flex;align-items:center;gap:5px}
+.si{width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:10px}
+.ia{background:rgba(96,200,240,.1)}.im{background:rgba(200,240,96,.1)}.io{background:rgba(240,176,96,.1)}.ic{background:rgba(240,96,128,.1)}.iv{background:rgba(176,96,240,.1)}.ib2{background:rgba(96,240,176,.1)}
+.sv{font-family:'DM Mono',monospace;font-size:9.5px;color:var(--td)}
+.db{position:relative;height:3px;background:var(--b);border-radius:3px;overflow:visible;margin-bottom:3px}
+.dbm{position:absolute;top:-3px;width:2px;height:9px;background:var(--a2);border-radius:1px;opacity:.7;transition:left .8s ease}
+.dbc{height:100%;border-radius:3px;width:0%;transition:width .6s ease}
+.ba{background:var(--a2)}.bm2{background:var(--a)}.bo2{background:var(--a4)}.bc2{background:var(--a3)}.bv2{background:var(--a5)}.bb2{background:var(--a6)}
+.sd{font-family:'DM Mono',monospace;font-size:8px;color:var(--td);margin-bottom:3px}
+.sd .dv{font-weight:500}.sd .dv.up{color:var(--a3)}.sd .dv.nt{color:var(--td)}.sd .dv.dn{color:var(--a)}
+.sdesc{font-family:'DM Mono',monospace;font-size:8.5px;color:var(--td);line-height:1.6}
+/* INTERP */
+.ib3{background:var(--bg);border:1px solid var(--b);border-radius:8px;padding:13px}
+.ip{font-family:'Instrument Serif',serif;font-style:italic;font-size:9.5px;color:var(--td);margin-bottom:7px}
+.ibody{font-family:'Instrument Serif',serif;font-size:13px;line-height:1.75;color:var(--t);min-height:50px}
+.ibody.dim{color:var(--td);font-style:italic;font-size:11.5px}
+.cr{display:flex;align-items:center;justify-content:space-between;margin-top:9px;padding-top:9px;border-top:1px solid var(--b)}
+.crl{font-family:'DM Mono',monospace;font-size:7.5px;letter-spacing:1.5px;color:var(--td)}
+.crv{font-family:'DM Mono',monospace;font-size:17px;font-weight:500;color:var(--a)}
+/* TL */
+.ti{display:flex;align-items:flex-start;gap:7px;margin-bottom:7px;opacity:0;transform:translateX(6px);transition:all .3s ease}
+.ti.show{opacity:1;transform:translateX(0)}
+.tt{font-family:'DM Mono',monospace;font-size:8.5px;color:var(--td);width:32px;flex-shrink:0;padding-top:2px}
+.td2{width:4px;height:4px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.tx{font-family:'DM Mono',monospace;font-size:8.5px;color:var(--tm);line-height:1.5}
+.te{font-family:'DM Mono',monospace;font-size:9px;color:var(--td);text-align:center;padding:14px 0;line-height:2}
+.cur::after{content:'▋';animation:bl 1s step-end infinite;color:var(--a)}
+@keyframes bl{0%,100%{opacity:1}50%{opacity:0}}
+
+/* ── MOBILE LAYOUT ── */
+@media (max-width: 768px) {
+  body { overflow: auto; }
+  main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    height: auto;
+    overflow: auto;
+  }
+  .cz {
+    height: 100svh;
+    padding: 10px;
+    border-right: none;
+    border-bottom: 1px solid var(--b);
+  }
+  .pn {
+    height: auto;
+    overflow: visible;
+  }
+  .ps { overflow: visible; height: auto; }
+  header {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .hr { flex-wrap: wrap; gap: 6px; }
+  .api-in { width: 160px; font-size: 9px; }
+  .phase-bar { display: none; }
+  .bottom-row { grid-template-columns: 1fr 1fr; }
+  .ctrl { gap: 6px; }
+  .bm { font-size: 11px; padding: 10px 12px; }
+  .bs { font-size: 8.5px; padding: 10px 10px; }
+  .detect-badges { bottom: 8px; left: 8px; }
+  .dbadge { font-size: 7.5px; padding: 2px 7px; }
+  /* Prevent zoom on input focus */
+  input { font-size: 16px !important; }
+  /* Safe area padding for notch phones */
+  header { padding-top: max(10px, env(safe-area-inset-top)); }
+  .cz { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+}
+
+/* Landscape mobile */
+@media (max-width: 900px) and (orientation: landscape) {
+  main { grid-template-columns: 1fr 340px; height: calc(100svh - 50px); }
+  .pn { height: calc(100svh - 50px); }
+}
+
+</style>
+</head>
+<body>
+<header>
+  <div><div class="logo">SYN<span>ERA</span></div><div class="logo-sub">VISAGE + VOIX + CORPS · v6</div></div>
+  <div class="hr">
+    <input class="api-in" type="password" id="apiKey" placeholder="Clé API Gemini..." oninput="chkKey()">
+    <div class="badge" id="badge">API</div>
+    <div class="pill"><div class="dot" id="dot"></div><span id="stxt">EN ATTENTE</span></div>
+  </div>
+</header>
+<main>
+  <div class="cz">
+    <div class="ct">
+      <div class="cl" id="phlbl">FLUX D'ANALYSE</div>
+      <div class="phase-bar">
+        <div class="ph" id="ph1">CAMÉRA</div>
+        <div class="ph" id="ph2">BASELINE</div>
+        <div class="ph" id="ph3">ANALYSE</div>
+      </div>
+    </div>
+    <div class="vw" id="vw">
+      <video id="vid" autoplay muted playsinline></video>
+      <canvas id="oc"></canvas>
+      <div class="bk tl"></div><div class="bk tr"></div><div class="bk bl"></div><div class="bk br"></div>
+      <div class="sl"></div>
+      <!-- DETECTION BADGES -->
+      <div class="detect-badges">
+        <div class="dbadge face off" id="badgeFace">VISAGE</div>
+        <div class="dbadge body off" id="badgeBody">CORPS</div>
+        <div class="dbadge voice off" id="badgeVoice">VOIX</div>
+      </div>
+      <!-- CALIB OVERLAY -->
+      <div class="bov" id="bov">
+        <div class="bcnt" id="bcnt">30</div>
+        <div class="bpw"><div class="bpf" id="bpf"></div></div>
+        <div class="blbl">CALIBRATION — VISAGE + CORPS + VOIX</div>
+        <div class="binst">Adoptez votre posture naturelle.<br>Parlez de quelque chose de banal.</div>
+      </div>
+      <div class="ov" id="ov"><div class="oi">◎</div><div class="ot">DÉMARREZ POUR COMMENCER<br>CAMÉRA + MICRO REQUIS</div></div>
+    </div>
+    <!-- VOICE + TRANSCRIPT -->
+    <div class="bottom-row">
+      <div class="mini-box" id="vbox1">
+        <div class="mb-label"><div class="mb-live" id="vlive1"></div>SIGNAL VOCAL</div>
+        <div class="waveform" id="wf1">
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+        </div>
+        <div class="mb-val" id="vPitch">— Hz</div>
+        <div class="mb-d" id="vPD">pitch</div>
+      </div>
+      <div class="mini-box" id="vbox2">
+        <div class="mb-label"><div class="mb-live" id="vlive2"></div>STRESS VOCAL</div>
+        <div class="waveform" id="wf2">
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+        </div>
+        <div class="mb-val" id="vStress">FAIBLE</div>
+        <div class="mb-d" id="vSD">énergie</div>
+      </div>
+    </div>
+    <div class="transcript-box">
+      <div class="tb-label"><div class="tb-live" id="tblive"></div>TRANSCRIPTION EN DIRECT</div>
+      <div class="tb-text empty" id="tbtext">En attente de la parole...</div>
+    </div>
+    <div class="ctrl">
+      <button class="bm" id="btnM" onclick="handleMain()">▶ DÉMARRER</button>
+      <button class="bs" id="btnC" onclick="startCalib()" style="display:none" disabled>⊙ CALIBRER (15s)</button>
+      <button class="bs" id="btnI" onclick="reqInterp()" style="display:none" disabled>◈ INTERPRÉTER</button>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="pn">
+    <div class="ps">
+      <!-- BASELINE -->
+      <div class="sec">
+        <div class="sl2">BASELINE SUJET</div>
+        <div class="bst" id="bst">Non calibré — établissez la norme du sujet</div>
+        <div class="bvg" id="bvg" style="display:none">
+          <div class="bv"><div class="bvk">ASYMÉTRIE</div><div class="bvv" id="bvA">—</div></div>
+          <div class="bv"><div class="bvk">CLIGN./MIN</div><div class="bvv" id="bvBl">—</div></div>
+          <div class="bv"><div class="bvk">MICRO-EXP.</div><div class="bvv" id="bvMi">—</div></div>
+          <div class="bv"><div class="bvk">PITCH</div><div class="bvv" id="bvPi">—</div></div>
+          <div class="bv"><div class="bvk">INCLIN. TÊTE</div><div class="bvv" id="bvHT">—</div></div>
+          <div class="bv"><div class="bvk">POSTURE</div><div class="bvv" id="bvPs">—</div></div>
+          <div class="bv"><div class="bvk">SYMÉT. ÉPLS</div><div class="bvv" id="bvSh">—</div></div>
+          <div class="bv"><div class="bvk">DIST. CAMÉRA</div><div class="bvv" id="bvDc">—</div></div>
+          <div class="bv"><div class="bvk">ÉNERGIE VOX</div><div class="bvv" id="bvEn">—</div></div>
+        </div>
+      </div>
+
+      <!-- SIGNAUX VISAGE -->
+      <div class="sec">
+        <div class="sl2">VISAGE</div>
+        <div class="sc info" id="cA"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si ia">◈</div>Asymétrie</div><div class="sv" id="vA">—</div></div>
+          <div class="db"><div class="dbc ba" id="bA"></div><div class="dbm" id="mkA"></div></div>
+          <div class="sd" id="sdA">Baseline : —</div><div class="sdesc" id="ddA">En attente...</div>
+        </div>
+        <div class="sc info" id="cMi"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si im">◉</div>Micro-expressions</div><div class="sv" id="vMi">—</div></div>
+          <div class="db"><div class="dbc bm2" id="bMi"></div><div class="dbm" id="mkMi"></div></div>
+          <div class="sd" id="sdMi">Baseline : —</div><div class="sdesc" id="ddMi">En attente...</div>
+        </div>
+        <div class="sc info" id="cO"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si io">◎</div>Mouvements oculaires</div><div class="sv" id="vO">—</div></div>
+          <div class="db"><div class="dbc bo2" id="bO"></div><div class="dbm" id="mkO"></div></div>
+          <div class="sd" id="sdO">Baseline : —</div><div class="sdesc" id="ddO">En attente...</div>
+        </div>
+      </div>
+
+      <!-- SIGNAUX CORPS -->
+      <div class="sec">
+        <div class="sl2">CORPS</div>
+        <div class="sc info" id="cHT"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si ib2">⊕</div>Inclinaison tête</div><div class="sv" id="vHT">—</div></div>
+          <div class="db"><div class="dbc bb2" id="bHT"></div><div class="dbm" id="mkHT"></div></div>
+          <div class="sd" id="sdHT">Baseline : —</div><div class="sdesc" id="ddHT">En attente...</div>
+        </div>
+        <div class="sc info" id="cSh"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si ib2">⊗</div>Symétrie épaules</div><div class="sv" id="vSh">—</div></div>
+          <div class="db"><div class="dbc bb2" id="bSh"></div><div class="dbm" id="mkSh"></div></div>
+          <div class="sd" id="sdSh">Baseline : —</div><div class="sdesc" id="ddSh">En attente...</div>
+        </div>
+        <div class="sc info" id="cPs"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si ib2">⊞</div>Posture / tronc</div><div class="sv" id="vPs">—</div></div>
+          <div class="db"><div class="dbc bb2" id="bPs"></div><div class="dbm" id="mkPs"></div></div>
+          <div class="sd" id="sdPs">Baseline : —</div><div class="sdesc" id="ddPs">En attente...</div>
+        </div>
+        <div class="sc info" id="cAr"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si ib2">⊠</div>Bras / gestes barrière</div><div class="sv" id="vAr">—</div></div>
+          <div class="db"><div class="dbc bb2" id="bAr"></div><div class="dbm" id="mkAr"></div></div>
+          <div class="sd" id="sdAr">Baseline : —</div><div class="sdesc" id="ddAr">En attente...</div>
+        </div>
+        <div class="sc info" id="cDc"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si ib2">⊟</div>Distance / proxémie</div><div class="sv" id="vDc">—</div></div>
+          <div class="db"><div class="dbc bb2" id="bDc"></div><div class="dbm" id="mkDc"></div></div>
+          <div class="sd" id="sdDc">Baseline : —</div><div class="sdesc" id="ddDc">En attente...</div>
+        </div>
+      </div>
+
+      <!-- SIGNAUX VOIX -->
+      <div class="sec">
+        <div class="sl2">VOIX</div>
+        <div class="sc info" id="cVP"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si iv">◬</div>Pitch vocal</div><div class="sv" id="vVP">—</div></div>
+          <div class="db"><div class="dbc bv2" id="bVP"></div><div class="dbm" id="mkVP"></div></div>
+          <div class="sd" id="sdVP">Baseline : —</div><div class="sdesc" id="ddVP">En attente...</div>
+        </div>
+        <div class="sc info" id="cVE"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si iv">◭</div>Énergie / stress</div><div class="sv" id="vVE">—</div></div>
+          <div class="db"><div class="dbc bv2" id="bVE"></div><div class="dbm" id="mkVE"></div></div>
+          <div class="sd" id="sdVE">Baseline : —</div><div class="sdesc" id="ddVE">En attente...</div>
+        </div>
+        <div class="sc info" id="cVD"><div class="sg"></div>
+          <div class="sh"><div class="sn"><div class="si iv">◮</div>Hésitations / débit</div><div class="sv" id="vVD">—</div></div>
+          <div class="db"><div class="dbc bv2" id="bVD"></div><div class="dbm" id="mkVD"></div></div>
+          <div class="sd" id="sdVD">Baseline : —</div><div class="sdesc" id="ddVD">En attente...</div>
+        </div>
+      </div>
+
+      <!-- INTERP -->
+      <div class="sec">
+        <div class="sl2">INTERPRÉTATION MULTIMODALE</div>
+        <div class="ib3">
+          <div class="ip">Lecture différentielle — visage + corps + voix + discours</div>
+          <div class="ibody dim" id="ibd">Calibrez le sujet puis analysez pour obtenir une lecture synergologique complète...</div>
+          <div class="cr" id="cr" style="display:none"><div class="crl">CONVERGENCE GLOBALE</div><div class="crv" id="crv">—</div></div>
+        </div>
+      </div>
+
+      <!-- TL -->
+      <div class="sec">
+        <div class="sl2">CHRONOLOGIE</div>
+        <div id="tl"><div class="te">Les événements apparaîtront ici</div></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ── STATE ──
+let phase='idle',running=false,stream=null,mpCam=null,fm=null,pose=null;
+let fc=0,blinkCnt=0,eyeCF=0,aStart=null;
+let aH=[],miH=[],ocH=[],buf=[],calibBuf=[],calibBlinks=0;
+let bodyBuf=[],bodyCalibBuf=[];
+let baseline=null,calibTimer=null,calibSec=0,tlInit=false;
+const CDUR=15;
+// Voice
+let audioCtx=null,analyser=null,voiceBuf=null;
+let vH={pitch:[],energy:[]},vCalib={pitch:[],energy:[]};
+let recognition=null,transcript='',hesitationCnt=0,wordCnt=0,speechSegs=[];
+// Pose state
+let faceDetected=false,bodyDetected=false,voiceActive=false;
+const HESIT=/\b(euh|hm|hmm|eh|ben|bah|enfin|voilà|quoi|donc|là|bon|c'est-à-dire|comment dire)\b/gi;
+// MediaPipe landmark indices
+const LI=[474,475,476,477],RI=[469,470,471,472];
+const LB=[70,63,105,66,107],RB=[336,296,334,293,300];
+const NT=4,CH2=152,LC=234,RC=454,LM=61,RM=291,LET=159,LEB=145,RET=386,REB=374;
+// Pose landmark indices
+const LSH=11,RSH=12,LHI=23,RHI=24,LEL=13,REL=14,LWR=15,RWR=16,NOSE=0,LEY=2,REY=5;
+
+function chkKey(){const k=document.getElementById('apiKey').value.trim(),b=document.getElementById('badge');b.textContent=k.length>20?'✓ OK':'API';b.className='badge'+(k.length>20?' ok':'')}
+function avg(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:0}
+function ear(lm,t,b2,i,o){const h=Math.abs(lm[t].y-lm[b2].y),w=Math.abs(lm[i].x-lm[o].x);return w>0?h/w:0}
+function deg(a){return a*(180/Math.PI)}
+function setSt(s,t){const d=document.getElementById('dot');d.className='dot'+(s==='on'?' on':s==='cal'?' cal':s==='ld'?' ld':'');document.getElementById('stxt').textContent=t}
+function setPhase(n){['ph1','ph2','ph3'].forEach((id,i)=>{document.getElementById(id).className='ph'+(i+1<n?' done':i+1===n?' active':'')})}
+
+function tl(col,txt){
+  const el=document.getElementById('tl');if(!tlInit){el.innerHTML='';tlInit=true}
+  const n=new Date(),time=n.getMinutes().toString().padStart(2,'0')+':'+n.getSeconds().toString().padStart(2,'0');
+  const it=document.createElement('div');it.className='ti';
+  it.innerHTML=`<div class="tt">${time}</div><div class="td2" style="background:${col};box-shadow:0 0 4px ${col}50"></div><div class="tx">${txt}</div>`;
+  el.insertBefore(it,el.firstChild);setTimeout(()=>it.classList.add('show'),30);
+  const items=el.querySelectorAll('.ti');if(items.length>30)items[items.length-1].remove();
+}
+
+function setBadge(id,on){document.getElementById(id).className='dbadge '+(id==='badgeFace'?'face':id==='badgeBody'?'body':'voice')+(on?'':' off')}
+
+// ── MAIN ──
+function handleMain(){if(phase==='idle')startAll();else if(phase==='analysis')stopAll();}
+
+async function startAll(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720,facingMode:'user'},audio:true});
+    const vid=document.getElementById('vid');
+    vid.srcObject=new MediaStream(stream.getVideoTracks());
+    initAudio(stream);initSpeech();
+    document.getElementById('ov').style.display='none';
+    document.getElementById('vw').classList.add('live');
+    document.getElementById('btnM').textContent='⏹ ARRÊTER';document.getElementById('btnM').className='bm stop';
+    document.getElementById('btnC').style.display='block';document.getElementById('btnC').disabled=false;
+    ['vlive1','vlive2','tblive'].forEach(id=>document.getElementById(id).style.display='block');
+    setSt('on','CAMÉRA + MICRO ACTIFS');phase='camera_ready';running=true;aStart=Date.now();setPhase(1);
+    initFM(vid);initPose(vid);
+    tl('#60c8f0','Caméra, micro et détection corps actifs');
+  }catch(e){document.getElementById('ov').innerHTML='<div class="oi">⚠</div><div class="ot">ACCÈS REFUSÉ<br>Caméra ET micro requis</div>';}
+}
+
+// ── AUDIO ──
+function initAudio(s){
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  const src=audioCtx.createMediaStreamSource(s);
+  analyser=audioCtx.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=.8;
+  src.connect(analyser);voiceBuf=new Float32Array(analyser.fftSize);animateVoice();
+}
+
+function animateVoice(){
+  if(!running)return;requestAnimationFrame(animateVoice);
+  analyser.getFloatTimeDomainData(voiceBuf);
+  let rms=0;for(let i=0;i<voiceBuf.length;i++)rms+=voiceBuf[i]*voiceBuf[i];
+  rms=Math.sqrt(rms/voiceBuf.length);
+  const energy=Math.min(100,rms*800),pitch=estimatePitch(voiceBuf,audioCtx.sampleRate);
+  vH.energy.push(energy);if(vH.energy.length>60)vH.energy.shift();
+  if(pitch>80&&pitch<500){vH.pitch.push(pitch);if(vH.pitch.length>60)vH.pitch.shift();}
+  if(phase==='calibrating'){vCalib.energy.push(energy);if(pitch>80&&pitch<500)vCalib.pitch.push(pitch);}
+  const avgE=avg(vH.energy),avgP=avg(vH.pitch)||0;
+  const variance=vH.energy.length>5?Math.sqrt(avg(vH.energy.map(e=>(e-avgE)**2))):0;
+  voiceActive=energy>3;setBadge('badgeVoice',voiceActive);
+  updateWF('wf1',voiceBuf,energy);updateWF2('wf2',variance,energy);
+  document.getElementById('vPitch').textContent=avgP>0?Math.round(avgP)+'Hz':'— Hz';
+  document.getElementById('vStress').textContent=variance>8?'ÉLEVÉ':variance>3?'MODÉRÉ':'FAIBLE';
+  if(phase==='analysis'&&baseline){
+    const dp=avgP>0?avgP-baseline.vPitch:0,de=avgE-baseline.vEnergy;
+    const sp=dp>0?'+':'';document.getElementById('vPD').textContent=`vs base: ${sp}${Math.round(dp)} Hz`;
+    document.getElementById('vPD').className='mb-d'+(dp>20?' up':dp<-20?' dn':'');
+    document.getElementById('vSD').textContent=`vs base: ${de>0?'+':''}${Math.round(de)}`;
+    document.getElementById('vSD').className='mb-d'+(de>15?' up':de<-15?' dn':'');
+    updateVoiceCards(avgP,avgE,variance);
+  }
+}
+
+function estimatePitch(buf,sr){
+  const SZ=buf.length,MAX=Math.floor(sr/80),MIN=Math.floor(sr/500);
+  let bc=-1,bp=-1;
+  for(let p=MIN;p<=MAX;p++){let c=0;for(let i=0;i<SZ-p;i++)c+=buf[i]*buf[i+p];if(c>bc){bc=c;bp=p;}}
+  return bp>0&&bc>0.01?sr/bp:0;
+}
+
+function updateWF(id,data,energy){
+  const bars=document.getElementById(id).querySelectorAll('.wbar');
+  const step=Math.floor(data.length/bars.length);
+  bars.forEach((b,i)=>{const v=Math.abs(data[i*step]||0);b.style.height=Math.max(2,Math.min(22,v*160))+'px';b.style.background=energy>30?'var(--a3)':energy>10?'var(--a5)':'var(--a2)';});
+}
+function updateWF2(id,variance,energy){
+  const bars=document.getElementById(id).querySelectorAll('.wbar');
+  bars.forEach(b=>{b.style.height=Math.max(2,Math.min(22,(variance+energy*.08)*3+Math.random()*3))+'px';b.style.background=variance>8?'var(--a3)':variance>3?'var(--a4)':'var(--a5)';});
+}
+
+// ── SPEECH ──
+function initSpeech(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){tl('#6a6a78','Transcription non disponible (Chrome requis)');return;}
+  recognition=new SR();recognition.lang='fr-FR';recognition.continuous=true;recognition.interimResults=true;
+  recognition.onresult=e=>{
+    let interim='',final2='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      if(e.results[i].isFinal){final2+=e.results[i][0].transcript;const h=(final2.match(HESIT)||[]).length;hesitationCnt+=h;wordCnt+=final2.trim().split(/\s+/).length;speechSegs.push({text:final2,time:Date.now(),h});if(speechSegs.length>50)speechSegs.shift();if(h>0)tl('#b060f0',`Hésitation: "${final2.trim().substring(0,35)}..."`);}
+      else interim+=e.results[i][0].transcript;
+    }
+    const d=(final2||interim).trim().substring(0,100);
+    if(d){document.getElementById('tbtext').className='tb-text';document.getElementById('tbtext').textContent=d+(interim?'...':'');}
+    transcript=(transcript+' '+final2).trim().slice(-2000);
+  };
+  recognition.onerror=()=>{};
+  recognition.onend=()=>{if(running&&(phase==='calibrating'||phase==='analysis'))try{recognition.start();}catch(e){}};
+  try{recognition.start();tl('#b060f0','Transcription démarrée');}catch(e){}
+}
+
+// ── FACE MESH ──
+function initFM(vid){
+  fm=new FaceMesh({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`});
+  fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  fm.onResults(onFaceRes);
+  mpCam=new Camera(vid,{onFrame:async()=>{if(running&&fm)await fm.send({image:vid});},width:1280,height:720});
+  mpCam.start();
+}
+
+let aH2=[],miH2=[],ocH2=[];
+function onFaceRes(r){
+  fc++;
+  const c=document.getElementById('oc'),vid=document.getElementById('vid');
+  c.width=vid.videoWidth||640;c.height=vid.videoHeight||480;
+  const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+  faceDetected=r.multiFaceLandmarks&&r.multiFaceLandmarks.length>0;
+  setBadge('badgeFace',faceDetected);
+  if(faceDetected){
+    const lm=r.multiFaceLandmarks[0],m=computeFace(lm);
+    drawFace(lm,ctx,c.width,c.height);
+    if(phase==='calibrating'){calibBuf.push(m);if(m.blinked)calibBlinks++;}
+    else if(phase==='analysis'){buf.push(m);if(buf.length>180)buf.shift();if(fc%5===0)updateFaceUI(m);if(fc%90===0)checkAlerts();}
+  }
+}
+
+function computeFace(lm){
+  const fc2=(lm[LC].x+lm[RC].x)/2;
+  const nd=Math.abs(lm[NT].x-fc2),ma=Math.abs(Math.abs(lm[LM].x-fc2)-Math.abs(lm[RM].x-fc2));
+  const asym=Math.min(100,(nd+ma*2)*400);
+  const lE=ear(lm,LET,LEB,33,133),rE=ear(lm,RET,REB,362,263),ea=(lE+rE)/2;
+  let blinked=false;
+  if(ea<.18)eyeCF++;else{if(eyeCF>=2&&eyeCF<=12){blinkCnt++;blinked=true;}eyeCF=0;}
+  let gs=0;
+  if(lm[LI[0]]&&lm[RI[0]]){const ld=lm[LI[0]].x-(lm[33].x+lm[133].x)/2,rd=lm[RI[0]].x-(lm[362].x+lm[263].x)/2;gs=Math.min(100,(Math.abs(ld)+Math.abs(rd))*800);}
+  const lby=avg(LB.map(i=>lm[i].y)),rby=avg(RB.map(i=>lm[i].y));
+  const micro=Math.min(100,Math.abs(lby-rby)*300+Math.abs((lm[70].y+lm[300].y)/2-(lm[LET].y+lm[RET].y)/2)*100);
+  const mouth=Math.min(100,Math.abs(lm[0].y-lm[17].y)*500);
+  const el=(Date.now()-aStart)/60000,br=el>0?Math.round(blinkCnt/el):0;
+  aH2.push(asym);if(aH2.length>30)aH2.shift();
+  miH2.push(micro);if(miH2.length>30)miH2.shift();
+  ocH2.push(gs);if(ocH2.length>30)ocH2.shift();
+  return{asym:avg(aH2),micro:avg(miH2),oculo:avg(ocH2),mouth,blinkRate:br,blinked};
+}
+
+function drawFace(lm,ctx,W,H){
+  const con=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109,10];
+  ctx.beginPath();con.forEach((i,j)=>j===0?ctx.moveTo(lm[i].x*W,lm[i].y*H):ctx.lineTo(lm[i].x*W,lm[i].y*H));
+  ctx.closePath();ctx.strokeStyle='rgba(96,200,240,.06)';ctx.lineWidth=.8;ctx.stroke();
+  [[33,133,LET,LEB],[362,263,RET,REB]].forEach(([i,o,t,b])=>{
+    ctx.beginPath();ctx.ellipse((lm[i].x+lm[o].x)/2*W,(lm[t].y+lm[b].y)/2*H,Math.abs(lm[i].x-lm[o].x)/2*W,Math.abs(lm[t].y-lm[b].y)/2*H,0,0,Math.PI*2);
+    ctx.strokeStyle='rgba(240,176,96,.3)';ctx.lineWidth=1;ctx.stroke();
+  });
+  const cx=(lm[LC].x+lm[RC].x)/2;
+  ctx.beginPath();ctx.moveTo(cx*W,lm[10].y*H);ctx.lineTo(cx*W,lm[CH2].y*H);
+  ctx.strokeStyle='rgba(200,240,96,.15)';ctx.lineWidth=1;ctx.setLineDash([3,5]);ctx.stroke();ctx.setLineDash([]);
+}
+
+// ── POSE ──
+function initPose(vid){
+  pose=new Pose({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});
+  pose.setOptions({modelComplexity:1,smoothLandmarks:true,enableSegmentation:false,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  pose.onResults(onPoseRes);
+  // Share camera via interval since mpCam is already running
+  setInterval(async()=>{if(running&&pose&&faceDetected)try{await pose.send({image:document.getElementById('vid')})}catch(e){}},100);
+}
+
+let htH=[],shH=[],psH=[],arH=[],dcH=[];
+function onPoseRes(r){
+  if(!r.poseLandmarks||r.poseLandmarks.length===0){bodyDetected=false;setBadge('badgeBody',false);return;}
+  bodyDetected=true;setBadge('badgeBody',true);
+  const lm=r.poseLandmarks;
+  const m=computePose(lm);
+  drawPose(lm,document.getElementById('oc').getContext('2d'),document.getElementById('oc').width,document.getElementById('oc').height);
+  if(phase==='calibrating')bodyCalibBuf.push(m);
+  else if(phase==='analysis'){bodyBuf.push(m);if(bodyBuf.length>180)bodyBuf.shift();if(fc%5===0)updateBodyUI(m);}
+}
+
+function computePose(lm){
+  // Visibility check
+  const vis=id=>lm[id]&&lm[id].visibility>0.4;
+
+  // 1. HEAD TILT — angle entre nez et midpoint des épaules
+  let headTilt=0;
+  if(vis(NOSE)&&vis(LSH)&&vis(RSH)){
+    const midShX=(lm[LSH].x+lm[RSH].x)/2,midShY=(lm[LSH].y+lm[RSH].y)/2;
+    headTilt=deg(Math.atan2(lm[NOSE].x-midShX,midShY-lm[NOSE].y));
+  }
+
+  // 2. SHOULDER SYMMETRY — différence de hauteur Y des épaules
+  let shoulderAsym=0;
+  if(vis(LSH)&&vis(RSH))shoulderAsym=Math.abs(lm[LSH].y-lm[RSH].y)*100;
+
+  // 3. POSTURE — inclinaison tronc (épaules vs hanches)
+  let postureLean=0;
+  if(vis(LSH)&&vis(RSH)&&vis(LHI)&&vis(RHI)){
+    const shMidX=(lm[LSH].x+lm[RSH].x)/2,hiMidX=(lm[LHI].x+lm[RHI].x)/2;
+    const shMidY=(lm[LSH].y+lm[RSH].y)/2,hiMidY=(lm[LHI].y+lm[RHI].y)/2;
+    postureLean=deg(Math.atan2(shMidX-hiMidX,hiMidY-shMidY));
+  }
+
+  // 4. ARM CROSSING — poignets au centre du corps (geste barrière)
+  let armCross=0;
+  if(vis(LWR)&&vis(RWR)&&vis(LSH)&&vis(RSH)){
+    const bodyMidX=(lm[LSH].x+lm[RSH].x)/2;
+    const lWristCross=Math.abs(lm[LWR].x-bodyMidX)<0.15;
+    const rWristCross=Math.abs(lm[RWR].x-bodyMidX)<0.15;
+    const wristClose=Math.abs(lm[LWR].x-lm[RWR].x)<0.2&&Math.abs(lm[LWR].y-lm[RWR].y)<0.15;
+    if(lWristCross&&rWristCross&&wristClose)armCross=80;
+    else if(lWristCross||rWristCross)armCross=40;
+    // Arms raised (geste d'ouverture) — coudes au-dessus des épaules
+    if(vis(LEL)&&vis(REL)){
+      if(lm[LEL].y<lm[LSH].y&&lm[REL].y<lm[RSH].y)armCross=Math.max(0,armCross-30);
+    }
+  }
+
+  // 5. CAMERA DISTANCE — taille apparente du visage
+  let camDist=50;
+  if(vis(LSH)&&vis(RSH)){
+    const shoulderWidth=Math.abs(lm[LSH].x-lm[RSH].x);
+    camDist=Math.min(100,Math.max(0,100-(shoulderWidth*200)));
+  }
+
+  htH.push(Math.abs(headTilt));if(htH.length>30)htH.shift();
+  shH.push(shoulderAsym*100);if(shH.length>30)shH.shift();
+  psH.push(Math.abs(postureLean));if(psH.length>30)psH.shift();
+  arH.push(armCross);if(arH.length>30)arH.shift();
+  dcH.push(camDist);if(dcH.length>30)dcH.shift();
+
+  return{headTilt:avg(htH),shoulderAsym:avg(shH),postureLean:avg(psH),armCross:avg(arH),camDist:avg(dcH),rawHeadTilt:headTilt,rawPosture:postureLean};
+}
+
+function drawPose(lm,ctx,W,H){
+  const vis=id=>lm[id]&&lm[id].visibility>0.4;
+  const conn=[[LSH,RSH],[LSH,LHI],[RSH,RHI],[LHI,RHI],[LSH,LEL],[LEL,LWR],[RSH,REL],[REL,RWR]];
+  conn.forEach(([a,b])=>{
+    if(!vis(a)||!vis(b))return;
+    ctx.beginPath();ctx.moveTo(lm[a].x*W,lm[a].y*H);ctx.lineTo(lm[b].x*W,lm[b].y*H);
+    ctx.strokeStyle='rgba(96,240,176,.3)';ctx.lineWidth=2;ctx.stroke();
+  });
+  [LSH,RSH,LHI,RHI,LEL,REL,LWR,RWR].forEach(i=>{
+    if(!vis(i))return;
+    ctx.beginPath();ctx.arc(lm[i].x*W,lm[i].y*H,4,0,Math.PI*2);
+    ctx.fillStyle='rgba(96,240,176,.6)';ctx.fill();
+  });
+  // Shoulder symmetry line
+  if(vis(LSH)&&vis(RSH)){
+    ctx.beginPath();ctx.moveTo(lm[LSH].x*W,lm[LSH].y*H);ctx.lineTo(lm[RSH].x*W,lm[RSH].y*H);
+    ctx.strokeStyle=`rgba(96,240,176,${Math.min(.8,Math.abs(lm[LSH].y-lm[RSH].y)*5)})`;
+    ctx.lineWidth=1.5;ctx.stroke();
+  }
+}
+
+// ── CALIBRATION ──
+function startCalib(){
+  if(phase!=='camera_ready')return;
+  phase='calibrating';calibBuf=[];calibBlinks=0;calibSec=0;bodyCalibBuf=[];
+  vCalib={pitch:[],energy:[]};hesitationCnt=0;wordCnt=0;transcript='';
+  aH2=[];miH2=[];ocH2=[];htH=[];shH=[];psH=[];arH=[];dcH=[];
+  blinkCnt=0;eyeCF=0;aStart=Date.now();
+  document.getElementById('vw').classList.replace('live','calib');
+  document.getElementById('bov').classList.add('vis');
+  document.getElementById('bcnt').textContent=CDUR;document.getElementById('bpf').style.width='0%';
+  document.getElementById('btnC').disabled=true;document.getElementById('phlbl').textContent='CALIBRATION BASELINE';
+  setSt('cal','CALIBRATION');setPhase(2);tl('#60c8f0','Calibration démarrée — 15s');
+  calibTimer=setInterval(()=>{
+    calibSec++;document.getElementById('bcnt').textContent=CDUR-calibSec;document.getElementById('bpf').style.width=(calibSec/CDUR*100)+'%';
+    if(calibSec>=CDUR){clearInterval(calibTimer);finalizeBaseline();}
+  },1000);
+}
+
+function finalizeBaseline(){
+  if(calibBuf.length===0){tl('#f06080','Calibration échouée');resetCam();return;}
+  const vP=vCalib.pitch.length>0?avg(vCalib.pitch):150,vE=vCalib.energy.length>0?avg(vCalib.energy):10;
+  const bHT=bodyCalibBuf.length>0?avg(bodyCalibBuf.map(f=>f.headTilt)):5;
+  const bSh=bodyCalibBuf.length>0?avg(bodyCalibBuf.map(f=>f.shoulderAsym)):5;
+  const bPs=bodyCalibBuf.length>0?avg(bodyCalibBuf.map(f=>f.postureLean)):5;
+  const bAr=bodyCalibBuf.length>0?avg(bodyCalibBuf.map(f=>f.armCross)):0;
+  const bDc=bodyCalibBuf.length>0?avg(bodyCalibBuf.map(f=>f.camDist)):50;
+  baseline={
+    asym:avg(calibBuf.map(f=>f.asym)),micro:avg(calibBuf.map(f=>f.micro)),
+    oculo:avg(calibBuf.map(f=>f.oculo)),mouth:avg(calibBuf.map(f=>f.mouth)),
+    blink:calibBlinks>0?calibBlinks*2:14,vPitch:vP,vEnergy:vE,
+    hesRate:wordCnt>0?hesitationCnt/wordCnt:0,
+    headTilt:bHT,shoulderAsym:bSh,postureLean:bPs,armCross:bAr,camDist:bDc
+  };
+  // Show baseline
+  document.getElementById('bst').style.display='none';document.getElementById('bvg').style.display='grid';
+  document.getElementById('bvA').textContent=Math.round(baseline.asym);
+  document.getElementById('bvBl').textContent=Math.round(baseline.blink)+'/min';
+  document.getElementById('bvMi').textContent=Math.round(baseline.micro);
+  document.getElementById('bvPi').textContent=Math.round(vP)+'Hz';
+  document.getElementById('bvHT').textContent=Math.round(bHT)+'°';
+  document.getElementById('bvPs').textContent=Math.round(bPs)+'°';
+  document.getElementById('bvSh').textContent=Math.round(bSh);
+  document.getElementById('bvDc').textContent=Math.round(bDc);
+  document.getElementById('bvEn').textContent=Math.round(vE);
+  // Set baseline markers
+  const setMk=(id,val,max)=>document.getElementById(id).style.left=Math.min(95,(val/max)*100)+'%';
+  setMk('mkA',baseline.asym,100);setMk('mkMi',baseline.micro,100);setMk('mkO',baseline.oculo,100);
+  setMk('mkHT',bHT,45);setMk('mkSh',bSh,30);setMk('mkPs',bPs,30);setMk('mkAr',bAr,100);setMk('mkDc',bDc,100);
+  setMk('mkVP',(vP/500)*100,100);setMk('mkVE',vE*2,100);setMk('mkVD',5,100);
+  // Reset for analysis
+  document.getElementById('bov').classList.remove('vis');
+  document.getElementById('vw').classList.replace('calib','live');
+  document.getElementById('phlbl').textContent='ANALYSE MULTIMODALE';
+  aH2=[];miH2=[];ocH2=[];htH=[];shH=[];psH=[];arH=[];dcH=[];
+  blinkCnt=0;eyeCF=0;buf=[];bodyBuf=[];aStart=Date.now();fc=0;
+  hesitationCnt=0;wordCnt=0;vH={pitch:[],energy:[]};
+  phase='analysis';document.getElementById('btnC').style.display='none';
+  document.getElementById('btnI').style.display='block';document.getElementById('btnI').disabled=false;
+  setSt('on','ANALYSE EN COURS');setPhase(3);
+  tl('#c8f060',`Baseline visage: asym ${Math.round(baseline.asym)} · ${Math.round(baseline.blink)}/min`);
+  tl('#60f0b0',`Baseline corps: tête ${Math.round(bHT)}° · épaules ${Math.round(bSh)} · tronc ${Math.round(bPs)}°`);
+  tl('#b060f0',`Baseline voix: ${Math.round(vP)}Hz · énergie ${Math.round(vE)}`);
+}
+
+function resetCam(){
+  document.getElementById('bov').classList.remove('vis');
+  document.getElementById('vw').classList.replace('calib','live');
+  document.getElementById('btnC').disabled=false;
+  document.getElementById('phlbl').textContent='FLUX D\'ANALYSE';
+  phase='camera_ready';setSt('on','CAMÉRA ACTIVE');setPhase(1);
+}
+
+// ── UPDATE FACE UI ──
+function updateFaceUI(m){
+  if(!baseline)return;
+  card('A',m.asym,m.asym-baseline.asym,dlbl(m.asym-baseline.asym),ddesc('asymétrie',m.asym-baseline.asym,baseline.asym),dst(m.asym-baseline.asym));
+  card('Mi',m.micro,m.micro-baseline.micro,dlbl(m.micro-baseline.micro),ddesc('micro-expressions',m.micro-baseline.micro,baseline.micro),dst(m.micro-baseline.micro));
+  card('O',m.oculo,m.oculo-baseline.oculo,dlbl(m.oculo-baseline.oculo),ddesc('déviation oculaire',m.oculo-baseline.oculo,baseline.oculo),dst(m.oculo-baseline.oculo));
+}
+
+// ── UPDATE BODY UI ──
+function updateBodyUI(m){
+  if(!baseline)return;
+  const dHT=m.headTilt-baseline.headTilt,dSh=m.shoulderAsym-baseline.shoulderAsym;
+  const dPs=m.postureLean-baseline.postureLean,dAr=m.armCross-baseline.armCross,dDc=m.camDist-baseline.camDist;
+
+  // Head tilt
+  const htDir=m.rawHeadTilt>2?'DROITE':m.rawHeadTilt<-2?'GAUCHE':'CENTRÉ';
+  card('HT',Math.min(100,(m.headTilt/45)*100),dHT*2,
+    `${htDir} ${Math.round(m.headTilt)}°`,
+    dHT>5?`Inclinaison ${dHT>0?'accrue':'réduite'} vs baseline — peut indiquer intérêt ou questionnement`:`Inclinaison tête dans la norme (${Math.round(m.headTilt)}°)`,
+    Math.abs(dHT)>8?'warm':'info','body');
+
+  // Shoulders
+  card('Sh',Math.min(100,(m.shoulderAsym/30)*100),dSh*3,
+    dSh>5?'ASYMÉT.':dSh<-5?'RÉÉQUIL.':'STABLE',
+    dSh>5?`Hausse asymétrie épaules — tension musculaire possible côté ${m.rawHeadTilt>0?'droit':'gauche'}`:`Symétrie des épaules dans la norme du sujet`,
+    Math.abs(dSh)>8?'warm':'info','body');
+
+  // Posture
+  const pDir=m.rawPosture>3?'AVANT':m.rawPosture<-3?'ARRIÈRE':'NEUTRE';
+  card('Ps',Math.min(100,(m.postureLean/30)*100),dPs*2,
+    `${pDir} ${Math.round(m.postureLean)}°`,
+    dPs>5?`Projection ${pDir.toLowerCase()} du tronc — ${pDir==='AVANT'?'engagement ou confrontation':'retrait ou désintérêt'} possible`:
+    `Posture dans la norme du sujet (${Math.round(m.postureLean)}°)`,
+    Math.abs(dPs)>8?'warm':'info','body');
+
+  // Arms
+  card('Ar',m.armCross,dAr,
+    m.armCross>60?'CROISÉS':m.armCross>30?'SEMI-FERMÉ':'OUVERTS',
+    m.armCross>60?`Bras croisés — geste barrière probable, protection ou désaccord`:
+    m.armCross>30?`Position semi-fermée des bras — légère retenue`:
+    `Posture bras ouverte — engagement corporel`,
+    m.armCross>60?'hot':m.armCross>30?'warm':'info','body');
+
+  // Camera distance
+  card('Dc',m.camDist,dDc,
+    dDc>10?'RECUL':dDc<-10?'RAPPROCH.':'STABLE',
+    dDc>10?`Recul vs baseline — distanciation corporelle possible (+${Math.round(dDc)} vs base)`:
+    dDc<-10?`Rapprochement vs baseline — engagement ou confrontation possible (${Math.round(dDc)} vs base)`:
+    `Distance sujet-caméra dans la norme`,
+    Math.abs(dDc)>12?'warm':'info','body');
+}
+
+// ── UPDATE VOICE CARDS ──
+function updateVoiceCards(pitch,energy,variance){
+  if(!baseline)return;
+  const dp=pitch>0?pitch-baseline.vPitch:0,de=energy-baseline.vEnergy;
+  const curHR=wordCnt>0?hesitationCnt/wordCnt:0,dHes=(curHR-baseline.hesRate)*100;
+  card('VP',Math.min(100,(pitch/500)*100),dp,dlbl(dp*2)+(pitch>0?' '+Math.round(pitch)+'Hz':''),pitch>0?ddesc('pitch vocal',dp*2,baseline.vPitch):'Voix non détectée',dst(dp*2));
+  card('VE',Math.min(100,energy*2),de*3,variance>8?'INSTABLE':variance>3?'VARIABLE':'STABLE',ddesc('énergie vocale',de*3,baseline.vEnergy),dst(de*3));
+  card('VD',Math.min(100,hesitationCnt*5+dHes*3),dHes*3,hesitationCnt<2?'FLUIDE':hesitationCnt<5?'HÉSITANT':'PERTURBÉ',`${hesitationCnt} hésitation(s) · base: ${(baseline.hesRate*100).toFixed(1)}%`,hesitationCnt<2?'info':hesitationCnt<5?'warm':'hot');
+}
+
+function checkAlerts(){
+  if(!baseline||buf.length===0)return;
+  const m=buf[buf.length-1];
+  if(m.asym-baseline.asym>25)tl('#f06080',`VISAGE: asymétrie +${Math.round(m.asym-baseline.asym)} vs baseline`);
+  if(bodyBuf.length>0){
+    const b=bodyBuf[bodyBuf.length-1];
+    if(b.armCross>70&&baseline.armCross<30)tl('#60f0b0','CORPS: bras croisés détectés — geste barrière');
+    if(Math.abs(b.postureLean-baseline.postureLean)>15)tl('#60f0b0',`CORPS: changement posture tronc (${Math.round(b.postureLean)}° vs base ${Math.round(baseline.postureLean)}°)`);
+    if(b.camDist-baseline.camDist>15)tl('#60f0b0','CORPS: recul significatif vs baseline');
+  }
+}
+
+// ── HELPERS ──
+function dlbl(d){if(d===null||d===undefined)return'—';const a=Math.abs(d);if(a<8)return'STABLE';if(a<20)return d>0?'+LÉGER':'-LÉGER';if(a<40)return d>0?'+MODÉRÉ':'-MODÉRÉ';return d>0?'+ÉLEVÉ':'-ÉLEVÉ';}
+function ddesc(lbl,d,b2){if(d===null||d===undefined)return'—';const a=Math.abs(d),s=d>0?'hausse':'baisse';if(a<8)return`${lbl} dans la norme du sujet (base: ${Math.round(b2||0)})`;if(a<20)return`Légère ${s} de ${lbl} vs baseline (${d>0?'+':''}${Math.round(d)})`;if(a<40)return`${s.charAt(0).toUpperCase()+s.slice(1)} de ${lbl} — écart notable vs norme (${d>0?'+':''}${Math.round(d)})`;return`Forte ${s} de ${lbl} — écart majeur vs norme (${d>0?'+':''}${Math.round(d)})`;}
+function dst(d){if(d===null||d===undefined)return'info';return Math.abs(d)<8?'info':Math.abs(d)<25?'warm':'hot';}
+
+function card(k,score,delta,val,desc,state,type2){
+  const el=document.getElementById('c'+k);
+  el.className='sc '+(state||'info')+(type2==='body'?' body':type2==='voice'?' voice':'');
+  document.getElementById('v'+k).textContent=val||'—';
+  document.getElementById('b'+k).style.width=Math.round(Math.max(0,Math.min(100,score||0)))+'%';
+  const sd=document.getElementById('sd'+k);
+  if(baseline&&delta!==null&&delta!==undefined){
+    const s=delta>=0?'+':'';
+    sd.innerHTML=`Baseline : <span class="dv ${Math.abs(delta)<8?'nt':delta>0?'up':'dn'}">${s}${Math.round(delta)}</span>`;
+  }else sd.textContent='Baseline : non calibré';
+  document.getElementById('dd'+k).textContent=desc||'—';
+}
+
+// ── CLAUDE INTERP ──
+async function reqInterp(){
+  const key=document.getElementById('apiKey').value.trim();
+  if(key.length<20){document.getElementById('ibd').className='ibody dim';document.getElementById('ibd').textContent='⚠ Entrez votre clé API Gemini.';return;}
+  if(!baseline){document.getElementById('ibd').textContent='⚠ Calibration requise.';return;}
+  if(buf.length<10){document.getElementById('ibd').textContent='Attendez quelques secondes...';return;}
+  setSt('ld','INTERPRÉTATION...');document.getElementById('btnI').disabled=true;
+  document.getElementById('ibd').className='ibody dim cur';document.getElementById('ibd').textContent='';
+  const n=buf.length,nb=bodyBuf.length;
+  const mf={asym:avg(buf.map(f=>f.asym)),micro:avg(buf.map(f=>f.micro)),oculo:avg(buf.map(f=>f.oculo)),blink:avg(buf.map(f=>f.blinkRate))};
+  const mb2=nb>0?{headTilt:avg(bodyBuf.map(f=>f.headTilt)),shoulderAsym:avg(bodyBuf.map(f=>f.shoulderAsym)),postureLean:avg(bodyBuf.map(f=>f.postureLean)),armCross:avg(bodyBuf.map(f=>f.armCross)),camDist:avg(bodyBuf.map(f=>f.camDist))}:null;
+  const vP=avg(vH.pitch)||0,vE=avg(vH.energy)||0;
+  const variance=vH.energy.length>5?Math.sqrt(avg(vH.energy.map(e=>(e-vE)**2))):0;
+  const curHR=wordCnt>0?hesitationCnt/wordCnt:0;
+  const recentTx=speechSegs.slice(-4).map(s=>s.text).join(' ').trim();
+  const df={asym:mf.asym-baseline.asym,micro:mf.micro-baseline.micro,oculo:mf.oculo-baseline.oculo,blink:mf.blink-baseline.blink};
+  const db2=mb2?{headTilt:mb2.headTilt-baseline.headTilt,shoulderAsym:mb2.shoulderAsym-baseline.shoulderAsym,postureLean:mb2.postureLean-baseline.postureLean,armCross:mb2.armCross-baseline.armCross,camDist:mb2.camDist-baseline.camDist}:null;
+  const dv={pitch:vP>0?vP-baseline.vPitch:0,energy:vE-baseline.vEnergy,hesitation:(curHR-baseline.hesRate)*100};
+  const allDeltas=[Math.abs(df.asym),Math.abs(df.micro),Math.abs(df.oculo),Math.abs(dv.pitch*.5),Math.abs(dv.energy*.5),Math.abs(dv.hesitation*2)];
+  if(db2)allDeltas.push(Math.abs(db2.headTilt*2),Math.abs(db2.armCross),Math.abs(db2.postureLean*2));
+  const conv=Math.round(avg(allDeltas));
+  const fmt=(v,b2,u='')=>`${Math.round(v)}${u} (base: ${Math.round(b2||0)}${u}, écart: ${v>=(b2||0)?'+':''}${Math.round(v-(b2||0))}${u})`;
+
+  const prompt=`Tu es expert en synergologie clinique et analyse multimodale du comportement non-verbal. Mode différentiel : tous les signaux sont comparés à la baseline individuelle du sujet.
+
+BASELINE SUJET (30s au repos) :
+VISAGE: asymétrie ${Math.round(baseline.asym)} · micro-exp ${Math.round(baseline.micro)} · oculo ${Math.round(baseline.oculo)} · clign ${Math.round(baseline.blink)}/min
+CORPS: inclin. tête ${Math.round(baseline.headTilt)}° · épls ${Math.round(baseline.shoulderAsym)} · tronc ${Math.round(baseline.postureLean)}° · bras ${Math.round(baseline.armCross)}% · dist ${Math.round(baseline.camDist)}
+VOIX: pitch ${Math.round(baseline.vPitch)}Hz · énergie ${Math.round(baseline.vEnergy)} · hés. ${(baseline.hesRate*100).toFixed(1)}%
+
+MESURES EN ANALYSE (${n} frames visage${nb>0?', '+nb+' frames corps':''}):
+VISAGE:
+- Asymétrie: ${fmt(mf.asym,baseline.asym)}
+- Micro-expressions: ${fmt(mf.micro,baseline.micro)}
+- Oculo: ${fmt(mf.oculo,baseline.oculo)}
+- Clignements: ${fmt(mf.blink,baseline.blink,'/min')}
+${mb2?`CORPS:
+- Inclinaison tête: ${fmt(mb2.headTilt,baseline.headTilt,'°')}
+- Asymétrie épaules: ${fmt(mb2.shoulderAsym,baseline.shoulderAsym)}
+- Inclinaison tronc: ${fmt(mb2.postureLean,baseline.postureLean,'°')}
+- Bras croisés: ${fmt(mb2.armCross,baseline.armCross,'%')}
+- Distance caméra: ${fmt(mb2.camDist,baseline.camDist)}`:
+'CORPS: non détecté (sujet hors cadre)'}
+VOIX:
+- Pitch: ${vP>0?fmt(vP,baseline.vPitch,'Hz'):'non détecté'}
+- Énergie: ${fmt(vE,baseline.vEnergy)}
+- Irrégularité: ${variance.toFixed(1)} (${variance>8?'élevée':variance>3?'modérée':'faible'})
+- Hésitations: ${hesitationCnt} · taux ${(curHR*100).toFixed(1)}% (base: ${(baseline.hesRate*100).toFixed(1)}%)
+${recentTx?`- Extrait: "${recentTx.substring(0,120)}"`:''} 
+CONVERGENCE MULTI-SIGNAUX: ${conv}/100
+
+Produis une interprétation synergologique multimodale en 4-5 phrases.
+Règles strictes: 
+1. Raisonner UNIQUEMENT sur les écarts vs baseline individuelle
+2. Croiser les modalités quand elles convergent (ex: recul corps + voix instable + bras croisés = signal fort)
+3. Signaler les dissonances inter-modales (corps dit X, voix dit Y)
+4. Modalisateurs obligatoires : suggère, pourrait indiquer, cohérent avec, laisse entrevoir
+5. Hiérarchiser : constellation multi-modale > signal isolé
+6. Si tous les écarts < 8 pts : sujet dans sa norme, ne pas surinterprèter
+7. Jamais "le sujet ment" · ton clinique · commence directement`;
+
+  try{
+    const res=await fetch('/.netlify/functions/gemini',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,apiKey:key})});
+    if(!res.ok){throw new Error('HTTP '+res.status);}
+    const data=await res.json();
+    if(data.error){throw new Error(data.error);}
+    const txt=data.text||'';
+    if(txt){
+      document.getElementById('ibd').className='ibody';type('ibd',txt);
+      document.getElementById('crv').textContent=conv+'%';document.getElementById('cr').style.display='flex';
+      tl('#c8f060',`Interprétation multimodale — convergence: ${conv}%`);
+    }else throw new Error('Réponse invalide');
+  }catch(e){document.getElementById('ibd').className='ibody dim';document.getElementById('ibd').textContent='⚠ Erreur API: '+e.message;}
+  setSt('on','ANALYSE EN COURS');document.getElementById('btnI').disabled=false;
+}
+
+function type(id,txt){const el=document.getElementById(id);el.textContent='';let i=0;const iv=setInterval(()=>{el.textContent+=txt[i++];if(i>=txt.length)clearInterval(iv);},15);}
+
+function stopAll(){
+  running=false;phase='idle';if(calibTimer){clearInterval(calibTimer);calibTimer=null;}
+  if(mpCam){mpCam.stop();mpCam=null;}if(recognition){try{recognition.stop();}catch(e){}}
+  if(audioCtx){audioCtx.close();audioCtx=null;}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  document.getElementById('ov').style.display='flex';document.getElementById('ov').innerHTML='<div class="oi">◎</div><div class="ot">SESSION TERMINÉE</div>';
+  document.getElementById('vw').classList.remove('live','calib');document.getElementById('bov').classList.remove('vis');
+  document.getElementById('btnM').textContent='▶ DÉMARRER';document.getElementById('btnM').className='bm';
+  document.getElementById('btnC').style.display='none';document.getElementById('btnI').style.display='none';
+  document.getElementById('phlbl').textContent='FLUX D\'ANALYSE';setSt('off','EN ATTENTE');setPhase(0);
+  ['badgeFace','badgeBody','badgeVoice'].forEach(id=>setBadge(id,false));
+}
+</script>
+
+<script>
+// ── SERVICE WORKER ──
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(r => console.log('SW registered'))
+      .catch(e => console.log('SW error:', e));
+  });
+}
+
+// ── INSTALL PROMPT ──
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  showInstallBanner();
+});
+
+function showInstallBanner() {
+  const banner = document.createElement('div');
+  banner.id = 'installBanner';
+  banner.style.cssText = `
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #18181d; border: 1px solid rgba(200,240,96,.3);
+    border-radius: 12px; padding: 12px 20px; z-index: 9999;
+    display: flex; align-items: center; gap: 12px;
+    font-family: 'DM Mono', monospace; font-size: 11px;
+    color: #e8e8ec; box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    max-width: 90vw;
+  `;
+  banner.innerHTML = `
+    <span style="color:#c8f060;font-size:16px">⊕</span>
+    <span>Installer SYNERA sur cet appareil</span>
+    <button onclick="installApp()" style="background:var(--a,#c8f060);color:#000;border:none;border-radius:7px;padding:6px 14px;font-family:'Syne',sans-serif;font-weight:700;font-size:11px;cursor:pointer">INSTALLER</button>
+    <button onclick="document.getElementById('installBanner').remove()" style="background:transparent;border:none;color:#6a6a78;cursor:pointer;font-size:16px;padding:0 4px">✕</button>
+  `;
+  document.body.appendChild(banner);
+}
+
+async function installApp() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  if (outcome === 'accepted') {
+    document.getElementById('installBanner')?.remove();
+    tl && tl('#c8f060', 'SYNERA installé sur cet appareil');
+  }
+  deferredPrompt = null;
+}
+
+// iOS install instructions
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = window.navigator.standalone;
+if (isIOS && !isStandalone) {
+  setTimeout(() => {
+    const banner = document.createElement('div');
+    banner.style.cssText = `
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #18181d; border: 1px solid rgba(96,200,240,.3);
+      border-radius: 12px; padding: 14px 18px; z-index: 9999;
+      font-family: 'DM Mono', monospace; font-size: 10px; color: #e8e8ec;
+      max-width: 85vw; text-align: center; line-height: 1.8;
+      box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    `;
+    banner.innerHTML = `
+      <div style="color:#60c8f0;margin-bottom:6px;font-size:11px;letter-spacing:1px">INSTALLER SUR iOS</div>
+      Appuyez sur <strong>⎙ Partager</strong> puis<br>
+      <strong>"Sur l'écran d'accueil"</strong>
+      <div onclick="this.parentElement.remove()" style="margin-top:10px;color:#6a6a78;cursor:pointer">Fermer</div>
+    `;
+    document.body.appendChild(banner);
+  }, 3000);
+}
+</script>
+</body>
+</html>

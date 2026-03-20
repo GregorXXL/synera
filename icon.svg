@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0a0a0b" rx="80"/>
+  <text x="256" y="200" font-family="sans-serif" font-weight="900" font-size="160" fill="#e8e8ec" text-anchor="middle">SYN</text>
+  <text x="256" y="360" font-family="sans-serif" font-weight="900" font-size="160" fill="#c8f060" text-anchor="middle">ERA</text>
+</svg>
