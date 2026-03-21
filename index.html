@@ -422,7 +422,7 @@ function handleMain(){if(phase==='idle')startAll();else if(phase==='analysis')st
 
 async function startAll(){
   try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720,facingMode:'user'},audio:true});
+    stream=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720,facingMode:'user'},audio:{echoCancellation:true,noiseSuppression:false,sampleRate:44100}});
     const vid=document.getElementById('vid');
     vid.srcObject=new MediaStream(stream.getVideoTracks());
     initAudio(stream);initSpeech();
@@ -662,6 +662,8 @@ function drawPose(lm,ctx,W,H){
 // ── CALIBRATION ──
 function startCalib(){
   if(phase!=='camera_ready')return;
+  // iOS: resume audio context if suspended
+  if(audioCtx&&audioCtx.state==='suspended'){audioCtx.resume();}
   phase='calibrating';calibBuf=[];calibBlinks=0;calibSec=0;bodyCalibBuf=[];
   vCalib={pitch:[],energy:[]};hesitationCnt=0;wordCnt=0;transcript='';
   aH2=[];miH2=[];ocH2=[];htH=[];shH=[];psH=[];arH=[];dcH=[];
@@ -987,6 +989,15 @@ if (isIOS && !isStandalone) {
     document.body.appendChild(banner);
   }, 3000);
 }
+
+// iOS Audio unlock - must be triggered by user gesture
+document.addEventListener('touchstart', function unlockAudio() {
+  if(audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  document.removeEventListener('touchstart', unlockAudio);
+}, {once: true});
+
 </script>
 </body>
 </html>
