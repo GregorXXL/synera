@@ -422,7 +422,7 @@ function handleMain(){if(phase==='idle')startAll();else if(phase==='analysis')st
 
 async function startAll(){
   try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720,facingMode:'user'},audio:{echoCancellation:true,noiseSuppression:false,sampleRate:44100}});
+    stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:{echoCancellation:true,noiseSuppression:false,sampleRate:44100}});
     const vid=document.getElementById('vid');
     vid.srcObject=new MediaStream(stream.getVideoTracks());
     initAudio(stream);initSpeech();
@@ -432,8 +432,8 @@ async function startAll(){
     document.getElementById('btnC').style.display='block';document.getElementById('btnC').disabled=false;
     ['vlive1','vlive2','tblive'].forEach(id=>document.getElementById(id).style.display='block');
     setSt('on','CAMÉRA + MICRO ACTIFS');phase='camera_ready';running=true;aStart=Date.now();setPhase(1);
-    initFM(vid);initPose(vid);
-    tl('#60c8f0','Caméra, micro et détection corps actifs');
+    initFM(vid);
+    tl('#60c8f0','Caméra et micro actifs — corps activé après calibration');
   }catch(e){document.getElementById('ov').innerHTML='<div class="oi">⚠</div><div class="ot">ACCÈS REFUSÉ<br>Caméra ET micro requis</div>';}
 }
 
@@ -512,7 +512,7 @@ function initFM(vid){
   fm=new FaceMesh({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`});
   fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
   fm.onResults(onFaceRes);
-  mpCam=new Camera(vid,{onFrame:async()=>{if(running&&fm)await fm.send({image:vid});},width:1280,height:720});
+  mpCam=new Camera(vid,{onFrame:async()=>{if(running&&fm){if(phase==='calibrating'&&fc%2!==0)return;await fm.send({image:vid});}},width:1280,height:720});
   mpCam.start();
 }
 
@@ -570,7 +570,7 @@ function initPose(vid){
   pose.setOptions({modelComplexity:1,smoothLandmarks:true,enableSegmentation:false,minDetectionConfidence:.5,minTrackingConfidence:.5});
   pose.onResults(onPoseRes);
   // Share camera via interval since mpCam is already running
-  setInterval(async()=>{if(running&&pose&&faceDetected)try{await pose.send({image:document.getElementById('vid')})}catch(e){}},100);
+  setInterval(async()=>{if(running&&pose&&phase==='analysis')try{await pose.send({image:document.getElementById('vid')})}catch(e){}},200);
 }
 
 let htH=[],shH=[],psH=[],arH=[],dcH=[];
@@ -721,6 +721,8 @@ function finalizeBaseline(){
   document.getElementById('btnI').style.display='block';document.getElementById('btnI').disabled=false;
   setSt('on','ANALYSE EN COURS');setPhase(3);
   tl('#c8f060',`Baseline visage: asym ${Math.round(baseline.asym)} · ${Math.round(baseline.blink)}/min`);
+  // Start body detection only now - reduces memory during calibration
+  setTimeout(()=>{ if(running) initPose(document.getElementById('vid')); }, 1000);
   tl('#60f0b0',`Baseline corps: tête ${Math.round(bHT)}° · épaules ${Math.round(bSh)} · tronc ${Math.round(bPs)}°`);
   tl('#b060f0',`Baseline voix: ${Math.round(vP)}Hz · énergie ${Math.round(vE)}`);
 }
